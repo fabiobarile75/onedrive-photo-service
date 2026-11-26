@@ -1,4 +1,5 @@
 const express = require('express');
+const logger = require('../logger');
 const multer = require('multer');
 const { getPool } = require('../db/init');
 const { detectFacesInImage, faceDistance } = require('../services/faceDetector');
@@ -437,7 +438,7 @@ print('ok')
       res.json({ faces: results, preview: previewBase64 });
     } finally { client.release(); }
   } catch (err) {
-    console.error('Identify error:', err.stack || err.message);
+    logger.error({ err }, 'Identify error');
     res.status(500).json({ error: err.message });
   }
 });

@@ -1,4 +1,5 @@
 const express = require('express');
+const logger = require('../logger');
 const { getAuthorizationUrl, handleOAuthCallback, hasOneDriveTokens, getValidAccessToken } = require('../auth/oauth');
 const { authMiddleware } = require('../middleware/auth');
 
@@ -28,7 +29,7 @@ router.get('/callback', async (req, res) => {
     await handleOAuthCallback(code, state);
     res.redirect(`${FRONTEND_URL}?onedrive_connected=1`);
   } catch (err) {
-    console.error('OAuth callback error:', err);
+    logger.error({ err }, 'OAuth callback error');
     res.redirect(`${FRONTEND_URL}?onedrive_error=${encodeURIComponent(err.message)}`);
   }
 });

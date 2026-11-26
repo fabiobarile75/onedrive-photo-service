@@ -1,4 +1,5 @@
 const { getPool } = require('../db/init');
+const logger = require('../logger');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -42,26 +43,26 @@ function startDaemon() {
         pendingRequests.delete(firstKey);
         try { fs.unlinkSync(req.tmpFile); } catch {}
         if (msg.error) {
-          console.error('Python face detection error:', msg.error);
+          logger.error({ pythonError: msg.error }, 'Python face detection error');
           req.resolve([]);
         } else {
           req.resolve(msg.faces || []);
         }
       }
     } catch (e) {
-      console.error('Failed to parse daemon output:', line.substring(0, 100));
+      logger.error({ line: line.substring(0, 100) }, 'Failed to parse daemon output');
     }
   });
 
   daemonProc.on('error', (err) => {
-    console.error('Daemon error:', err.message);
+    logger.error({ err: err.message }, 'Daemon error');
     daemonProc = null;
     daemonReady = false;
     daemonStarting = false;
   });
 
   daemonProc.on('close', (code) => {
-    console.log('Daemon exited with code', code, '— restarting...');
+    logger.info({ code }, 'Daemon exited — restarting...');
     if (rl) { rl.close(); rl = null; }
     daemonProc = null;
     daemonReady = false;
@@ -100,7 +101,7 @@ async function detectFacesInImage(imageBuffer, ext = '.jpg', model = 'hog') {
       if (pendingRequests.has(id)) {
         pendingRequests.delete(id);
         try { fs.unlinkSync(tmpFile); } catch {}
-        console.error('Face detection timeout');
+        logger.error('Face detection timeout');
         resolve([]);
       }
     }, 120000);
@@ -149,7 +150,7 @@ async function extractFaceThumbnail(imageBuffer, box, size = 256) {
 
     return thumbnail;
   } catch (err) {
-    console.error('Thumbnail extraction error:', err);
+    logger.error({ err }, 'Thumbnail extraction error');
     return null;
   }
 }
@@ -215,7 +216,7 @@ async function clusterFacesByPerson(threshold = 1.0, userId) {
       descriptor: row.descriptor
     }));
 
-    console.log(`Clustering ${faces.length} faces with threshold ${threshold}...`);
+    logger.info({ faceCount: faces.length, threshold }, 'Clustering faces...');
 
     const clusters = [];
 
@@ -244,11 +245,11 @@ async function clusterFacesByPerson(threshold = 1.0, userId) {
       }
 
       if ((i + 1) % 100 === 0) {
-        console.log(`Processed ${i + 1}/${faces.length} faces...`);
+        logger.info({ processed: i + 1, total: faces.length }, 'Clustering progress...');
       }
     }
 
-    console.log(`Created ${clusters.length} clusters`);
+    logger.info({ clusterCount: clusters.length }, 'Clustering complete');
 
     for (const cluster of clusters) {
       for (const face of cluster.faces) {
@@ -258,6 +259,19 @@ async function clusterFacesByPerson(threshold = 1.0, userId) {
         );
       }
     }
+
+    // Remove singleton clusters — faces with no cluster-mates go to unclassified
+    await client.query(`
+      UPDATE photo_faces SET person_cluster_id = NULL
+      WHERE user_id = $1
+      AND person_cluster_id IN (
+        SELECT person_cluster_id
+        FROM photo_faces
+        WHERE user_id = $1 AND person_cluster_id IS NOT NULL
+        GROUP BY person_cluster_id
+        HAVING COUNT(*) = 1
+      )
+    `, [userId]);
 
     return clusters;
   } finally {

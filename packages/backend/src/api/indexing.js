@@ -1,11 +1,12 @@
 const express = require('express');
+const logger = require('../logger');
 const { startIndexing, startFaceDetection, resumeFaceDetection, stopFaceDetection, getIndexingState, getFaceDetectionState, getFaceDetectionMetrics } = require('../services/indexer');
 
 const router = express.Router();
 
 router.post('/start', async (req, res) => {
   res.json({ status: 'started' });
-  startIndexing(req.userId).catch(err => console.error('Indexing error:', err));
+  startIndexing(req.userId).catch(err => logger.error({ err }, 'Indexing error'));
 });
 
 router.post('/faces/start', async (req, res) => {
@@ -15,7 +16,7 @@ router.post('/faces/start', async (req, res) => {
   const concurrency = Math.min(Math.max(parseInt(req.body?.concurrency) || 5, 1), 20);
   const autoRetry = req.body?.autoRetry === true;
   res.json({ status: 'started' });
-  startFaceDetection(req.userId, distance, model, limit, concurrency, autoRetry).catch(err => console.error('Face detection error:', err));
+  startFaceDetection(req.userId, distance, model, limit, concurrency, autoRetry).catch(err => logger.error({ err }, 'Face detection error'));
 });
 
 router.get('/state', async (req, res) => {
@@ -87,7 +88,7 @@ router.post('/faces/resume', async (req, res) => {
   const autoRetry = req.body?.autoRetry === true;
   
   res.json({ status: 'resumed' });
-  resumeFaceDetection(req.userId, distance, model, limit, concurrency, autoRetry).catch(err => console.error('Face detection resume error:', err));
+  resumeFaceDetection(req.userId, distance, model, limit, concurrency, autoRetry).catch(err => logger.error({ err }, 'Face detection resume error'));
 });
 
 router.post('/faces/stop', async (req, res) => {

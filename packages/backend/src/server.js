@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('path');
+const logger = require('./logger');
 const { getValidAccessToken } = require('./auth/oauth');
 const { initializeDb } = require('./db/init');
 const { authMiddleware } = require('./middleware/auth');
@@ -47,10 +48,10 @@ if (require('fs').existsSync(frontendDist)) {
 
 async function startServer() {
   try {
-    console.log('Starting server...');
-    console.log('Initializing database...');
+    logger.info('Starting server...');
+    logger.info('Initializing database...');
     await initializeDb();
-    console.log('Database initialized');
+    logger.info('Database initialized');
 
     // Reset any stuck face detection jobs from previous run
     const { getPool } = require('./db/init');
@@ -61,10 +62,10 @@ async function startServer() {
 
     const host = process.env.BIND_ALL === 'true' || process.env.NODE_ENV === 'production' ? '0.0.0.0' : 'localhost';
     app.listen(PORT, host, () => {
-      console.log(`✓ Backend running on http://${host}:${PORT}`);
+      logger.info({ host, port: PORT }, 'Backend running');
     });
   } catch (err) {
-    console.error('Failed to start server:', err);
+    logger.error({ err }, 'Failed to start server');
     process.exit(1);
   }
 }

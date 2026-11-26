@@ -1,4 +1,5 @@
 const fetch = require('node-fetch').default;
+const logger = require('../logger');
 const { getValidAccessToken } = require('../auth/oauth');
 const { getPool } = require('../db/init');
 const { detectFacesInImage, extractFaceThumbnail, saveFaceToDb, clusterFacesByPerson } = require('./faceDetector');
@@ -97,9 +98,9 @@ async function startIndexing(userId) {
     stateId = stateRes.rows[0].id;
     client.release();
 
-    console.log(`Starting indexing for user ${userId}`);
+    logger.info({ userId }, 'Starting indexing');
     const processed = await fetchAndSavePhotosMetadata(userId, stateId);
-    console.log(`Indexed ${processed} photos for user ${userId}`);
+    logger.info({ userId, processed }, 'Indexing complete');
 
     await pool.query(
       `UPDATE indexing_state SET status = 'completed', total_items = $1, processed_items = $1,
@@ -109,7 +110,7 @@ async function startIndexing(userId) {
 
     return { success: true, total: processed };
   } catch (err) {
-    console.error('Indexing error:', err);
+    logger.error({ err }, 'Indexing error');
     if (stateId) {
       const pool = getPool();
       const c = await pool.connect();
@@ -190,7 +191,7 @@ async function processPhotos(userId, photos, distance, model, concurrency, initi
           const downloadMs = Date.now() - dlStart;
           await queue.push({ photo, buf, downloadMs });
         } catch (e) {
-          console.error(`Download error ${photo.name}:`, e.message);
+          logger.error({ photoName: photo.name, err: e.message }, 'Download error');
           // Marquer la photo comme en erreur de téléchargement
           await pool.query(
             `UPDATE photos SET face_error = $1, face_retries = face_retries + 1, updated_at = CURRENT_TIMESTAMP
@@ -208,7 +209,7 @@ async function processPhotos(userId, photos, distance, model, concurrency, initi
   async function consumer() {
     while (true) {
       if (cancelled) {
-        console.log(`Process cancelled for user ${userId}`);
+        logger.info({ userId }, 'Process cancelled');
         break;
       }
       const item = await queue.pop();
@@ -235,7 +236,7 @@ async function processPhotos(userId, photos, distance, model, concurrency, initi
           [photo.id]
         );
       } catch (e) {
-        console.error(`Error processing ${photo.name}:`, e.message);
+        logger.error({ photoName: photo.name, err: e.message }, 'Error processing photo');
         
         // Marquer la photo comme en erreur
         await pool.query(
@@ -246,7 +247,7 @@ async function processPhotos(userId, photos, distance, model, concurrency, initi
         
         // Si c'est une erreur 429, arrêter le processus
         if (e.message.includes('429')) {
-          console.error('Rate limit (429) reached. Stopping face detection process.');
+          logger.error('Rate limit (429) reached. Stopping face detection process.');
           
           // Incrémenter le compteur d'erreurs 429
           await pool.query(
@@ -262,10 +263,10 @@ async function processPhotos(userId, photos, distance, model, concurrency, initi
           
           if (autoRetry && !cancelled) {
             // Programmer la reprise automatique dans 60 secondes
-            console.log(`Auto-resuming face detection for user ${userId} in 60 seconds...`);
+            logger.info({ userId }, 'Auto-resuming face detection in 60 seconds...');
             retryTimeoutId = setTimeout(async () => {
               if (cancelled) return;
-              console.log(`Auto-resuming face detection for user ${userId} after 429...`);
+              logger.info({ userId }, 'Auto-resuming face detection after 429...');
               try {
                 // Récupérer les paramètres depuis la dernière session
                 const stateRes = await pool.query(
@@ -317,7 +318,7 @@ async function processPhotos(userId, photos, distance, model, concurrency, initi
                   }
                 }
               } catch (err) {
-                console.error('Auto-resume failed:', err);
+                logger.error({ err }, 'Auto-resume failed');
               }
             }, 60000);
             
@@ -382,7 +383,7 @@ async function processPhotos(userId, photos, distance, model, concurrency, initi
 
 async function startFaceDetection(userId, distance = 1.0, model = 'hog', limit = 100, concurrency = 5, autoRetry = false) {
   if (activeProcesses.has(userId)) {
-    console.warn(`Face detection already running for user ${userId}, ignoring start request`);
+    logger.warn({ userId }, 'Face detection already running, ignoring start request');
     return { success: false, reason: 'already_running' };
   }
   const pool = getPool();
@@ -414,7 +415,7 @@ async function startFaceDetection(userId, distance = 1.0, model = 'hog', limit =
 
     return await processPhotos(userId, photos, distance, model, concurrency, 0, autoRetry);
   } catch (err) {
-    console.error('Face detection error:', err);
+    logger.error({ err }, 'Face detection error');
     const c = await pool.connect();
     try {
       await c.query(
@@ -429,7 +430,7 @@ async function startFaceDetection(userId, distance = 1.0, model = 'hog', limit =
 
 async function resumeFaceDetection(userId, distance = 1.0, model = 'hog', limit = 100, concurrency = 5, autoRetry = false) {
   if (activeProcesses.has(userId)) {
-    console.warn(`Face detection already running for user ${userId}, ignoring resume request`);
+    logger.warn({ userId }, 'Face detection already running, ignoring resume request');
     return { success: false, reason: 'already_running' };
   }
   const pool = getPool();
@@ -469,11 +470,11 @@ async function resumeFaceDetection(userId, distance = 1.0, model = 'hog', limit 
       [alreadyProcessed + photos.length, userId]
     );
 
-    console.log(`Resuming face detection for user ${userId}: ${alreadyProcessed} already processed, ${photos.length} to process`);
+    logger.info({ userId, alreadyProcessed, toProcess: photos.length }, 'Resuming face detection');
 
     return await processPhotos(userId, photos, distance, model, concurrency, alreadyProcessed, autoRetry);
   } catch (err) {
-    console.error('Face detection resume error:', err);
+    logger.error({ err }, 'Face detection resume error');
     const c = await pool.connect();
     try {
       await c.query(
@@ -487,7 +488,7 @@ async function resumeFaceDetection(userId, distance = 1.0, model = 'hog', limit 
 }
 
 async function stopFaceDetection(userId) {
-  console.log(`Stopping face detection for user ${userId}...`);
+  logger.info({ userId }, 'Stopping face detection...');
   
   const process = activeProcesses.get(userId);
   if (process) {
@@ -506,7 +507,7 @@ async function stopFaceDetection(userId) {
     [userId]
   );
   
-  console.log(`Face detection stopped for user ${userId}`);
+  logger.info({ userId }, 'Face detection stopped');
 }
 
 async function getIndexingState(userId) {

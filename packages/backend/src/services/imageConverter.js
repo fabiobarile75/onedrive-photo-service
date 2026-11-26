@@ -1,5 +1,6 @@
 const sharp = require('sharp');
 const path = require('path');
+const logger = require('../logger');
 
 async function optimizeImageForDetection(buffer, maxWidth = 2000, maxHeight = 2000) {
   try {
@@ -11,7 +12,7 @@ async function optimizeImageForDetection(buffer, maxWidth = 2000, maxHeight = 20
       })
       .toBuffer();
   } catch (err) {
-    console.error('Image optimization error:', err);
+    logger.error({ err }, 'Image optimization error');
     return buffer;
   }
 }

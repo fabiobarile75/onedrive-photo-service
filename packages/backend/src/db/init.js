@@ -1,4 +1,5 @@
 const { Pool } = require('pg');
+const logger = require('../logger');
 
 const pool = new Pool({
   user: process.env.DB_USER || 'postgres',
@@ -132,7 +133,7 @@ async function initializeDb() {
     await client.query(`ALTER TABLE person_clusters ADD COLUMN IF NOT EXISTS person_id TEXT;`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_person_clusters_person_id ON person_clusters(person_id);`);
 
-    console.log('Database initialized successfully');
+    logger.info('Database initialized successfully');
   } finally {
     client.release();
   }
