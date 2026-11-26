@@ -11,6 +11,7 @@ function authMiddleware(req, res, next) {
   try {
     const payload = jwt.verify(token, JWT_SECRET);
     req.userId = payload.userId;
+    req.userEmail = payload.email;
     next();
   } catch {
     res.status(401).json({ error: 'Token invalide ou expiré' });

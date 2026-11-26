@@ -31,6 +31,12 @@ app.use('/api/auth', authRouter);
 
 // All other API routes require JWT
 app.use('/api', authMiddleware);
+
+app.use('/api', (req, res, next) => {
+  req.log = logger.child({ user: req.userEmail ?? req.userId ?? 'anonymous' });
+  next();
+});
+
 app.use('/api/indexing', indexingRouter);
 app.use('/api/photos', photosRouter);
 app.use('/api/faces', facesRouter);
